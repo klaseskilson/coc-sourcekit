@@ -2,3 +2,18 @@ lib
 node_modules
 *.log
 test
+
+# SwiftPM build artifacts (sample/)
+.build/
+.swiftpm/
+Packages/
+*.xcodeproj
+DerivedData/
+Package.resolved
+
+# IndexStoreDB / sourcekit-lsp scratch
+.index-build/
+index-build/
+
+# macOS
+.DS_Store
