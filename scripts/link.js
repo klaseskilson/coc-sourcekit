@@ -1,52 +1,60 @@
-const path = require('path')
-const os = require('os')
-const fs = require('fs')
-const { spawn } = require('child_process')
+const { spawn } = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 
 const home = os.homedir()
 const extensionsPath = path.join(home, '.config', 'coc', 'extensions')
 const pkgPath = path.join(extensionsPath, 'package.json')
 
-const main = async (action) => {
-  switch(action) {
-    case 'add': return await add()
-    case 'remove': return await remove()
-    default:
-      console.error('Usage: link (add|remove)')
-  }
+const readJSON = (p) => JSON.parse(fs.readFileSync(p, 'utf8'))
+const writeJSON = (p, c) => fs.writeFileSync(p, `${JSON.stringify(c, null, 2)}\n`)
+
+const run = (cwd, cmd, ...args) =>
+  new Promise((resolve, reject) => {
+    console.log(`> ${cmd} ${args.join(' ')}`)
+    const c = spawn(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' })
+    c.on('close', (code) =>
+      code === 0 ? resolve(code) : reject(new Error(`${cmd} exited ${code}`)),
+    )
+  })
+
+const add = async () => {
+  const pkg = readJSON(pkgPath)
+  pkg.dependencies = pkg.dependencies || {}
+  pkg.dependencies['coc-sourcekit'] = '*'
+  writeJSON(pkgPath, pkg)
+
+  await run('.', 'npm', 'link')
+  await run(extensionsPath, 'npm', 'link', 'coc-sourcekit')
 }
 
 const remove = async () => {
-  await run('.', 'yarn','unlink')
-  await run(extensionsPath, 'yarn','unlink', 'coc-sourcekit')
+  await run('.', 'npm', 'unlink')
+  await run(extensionsPath, 'npm', 'unlink', 'coc-sourcekit')
 
-  const pkg = await readJSON(pkgPath)
-  delete pkg.dependencies['coc-sourcekit']
-  await writeJSON(pkgPath, pkg)
+  const pkg = readJSON(pkgPath)
+  if (pkg.dependencies?.['coc-sourcekit']) {
+    delete pkg.dependencies['coc-sourcekit']
+    writeJSON(pkgPath, pkg)
+  }
 
-  await run(extensionsPath, 'yarn','add', 'coc-sourcekit')
+  await run(extensionsPath, 'npm', 'install', 'coc-sourcekit')
 }
 
-const add = async () => {
-  const pkg = await readJSON(pkgPath)
-  pkg.dependencies['coc-sourcekit'] = '*'
-  await writeJSON(pkgPath, pkg)
-
-  await run('.', 'yarn','link')
-  await run(extensionsPath, 'yarn','link', 'coc-sourcekit')
+const main = async (action) => {
+  switch (action) {
+    case 'add':
+      return add()
+    case 'remove':
+      return remove()
+    default:
+      console.error('Usage: link (add|remove)')
+      process.exit(1)
+  }
 }
 
-const readJSON = async (p) => new Promise(resolve => fs.readFile(p, (_, d) => resolve(JSON.parse(d))))
-const writeJSON = async (p, c) => new Promise(resolve => fs.writeFile(p,  JSON.stringify(c, '', '  '), () => resolve()))
-
-const run = async (p, cmd, ...a) => {
-  return new Promise(resolve => {
-    console.log(`> ${cmd} ${a.join(' ')}`)
-    const c = spawn(cmd, a, { cwd: p })
-    c.stdout.on('data', (l) => console.log(l.toString().replace(/\n$/, '')))
-    c.stderr.on('data', (l) => console.log(l.toString().replace(/\n$/, '')))
-    c.on('close', (code) => resolve(code))
-  })
-}
-
-main(process.argv[2])
+main(process.argv[2]).catch((e) => {
+  console.error(e.message)
+  process.exit(1)
+})

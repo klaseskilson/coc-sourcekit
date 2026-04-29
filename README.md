@@ -1,75 +1,100 @@
-⚠️ I no longer use coc and therefore stopped maintaining coc-sourcekit.
-
 # coc-sourcekit
 
-Sourcekit language server extension for [coc].
+[sourcekit-lsp] extension for [coc.nvim] — Swift language support in Vim/Neovim.
 
-[coc]: https://github.com/neoclide/coc.nvim
+[coc.nvim]: https://github.com/neoclide/coc.nvim
+[sourcekit-lsp]: https://github.com/swiftlang/sourcekit-lsp
+
+## Requirements
+
+- Neovim or Vim with [coc.nvim] installed.
+- A Swift toolchain that ships `sourcekit-lsp`:
+  - macOS: Xcode 11.4+ or [Swiftly]/swift.org toolchain.
+  - Linux: a [swift.org] toolchain (Swift 5.6+ recommended).
+- Node.js 20+ (required by recent coc.nvim).
+
+[Swiftly]: https://www.swift.org/install/
+[swift.org]: https://www.swift.org/install/
 
 ## Install
 
-In vim or neovim, run command:
+In Vim or Neovim:
 
-```sh
+```vim
 :CocInstall coc-sourcekit
 ```
+
+On macOS the extension auto-discovers `sourcekit-lsp` via `xcrun --find sourcekit-lsp`. Elsewhere it falls back to your `PATH`. Override with `sourcekit.commandPath` if needed.
+
 ## Features
 
-See [sourcekit-lsp].
+Whatever [sourcekit-lsp] supports for the toolchain you point it at: completion, diagnostics, hover, go-to-definition, references, rename, code actions, and more. Works best inside an SwiftPM package or generated `compile_commands.json` project.
 
-[sourcekit-lsp]: https://github.com/apple/sourcekit-lsp
+## Configuration
 
+Open `:CocConfig` and set any of:
 
-## Configuration options
+| Key | Description | Default |
+|-----|-------------|---------|
+| `sourcekit.enable` | Enable the extension | `true` |
+| `sourcekit.commandPath` | Path to `sourcekit-lsp` | `xcrun --find sourcekit-lsp` on macOS, else first on `PATH` |
+| `sourcekit.toolchainPath` | Swift toolchain path (sets `SOURCEKIT_TOOLCHAIN_PATH`) | `""` |
+| `sourcekit.sdkPath` | Path to an SDK (passed as `-Xswiftc -sdk`) | `""` |
+| `sourcekit.sdk` | SDK name resolved via `xcrun --sdk <name> --show-sdk-path` | `""` |
+| `sourcekit.targetArch` | Target triple, e.g. `x86_64-apple-ios17.0-simulator` | `""` |
+| `sourcekit.args` | Extra args passed to `sourcekit-lsp` | `[]` |
+| `sourcekit.env` | Env vars merged into the LSP process | `{}` |
+| `sourcekit.trace.server` | LSP trace level: `off` / `messages` / `verbose` | `off` |
 
-|Key|Description|Default|
-|----|------------|-----|
-|`sourcekit.enable`|Enable sourcekit extension|true|
-|`sourcekit.commandPath`|Path to sourcekit-lsp binary|Output of `which sourcekit-lsp`|
-|`sourcekit.trace.server`|Trace the communication between coc and the sourcekit language server|
-|`sourcekit.sdkPath`|The path to the desired SDK|Nothing|
-|`sourcekit.sdk`|The name to the desired SDK to be fetched|Nothing|
-|`sourcekit.targetArch`| The name of the target (e.g x86_64-apple-ios13.2-simulator) to generate code |
-|`sourcekit.args`|Extra arguments to pass to the lsp|[]|
-|`sourcekit.env`|Environment variables to pass to the lsp.|{}|
+### Picking a toolchain
 
-### Environment Variables
+To use a specific toolchain (e.g. a swift.org snapshot):
 
-You can configure SourceKit's [logging](https://github.com/apple/sourcekit-lsp/blob/main/Documentation/Development.md#print-sourcekit-logs) and [toolchain path](https://github.com/apple/sourcekit-lsp/blob/main/Documentation/Development.md#selecting-the-toolchain) through `sourcekit.env`:
-
-```json
-"sourcekit.env": {
-	"SOURCEKIT_TOOLCHAIN_PATH": "/home/USER/swift-DEVELOPMENT-SNAPSHOT-2021-07-30-a-ubuntu20.04/",
-	"SOURCEKIT_LOGGING": "3" // verbose logging
+```jsonc
+{
+  "sourcekit.toolchainPath": "/Library/Developer/Toolchains/swift-latest.xctoolchain",
+  "sourcekit.env": {
+    "SOURCEKIT_LOGGING": "3"
+  }
 }
 ```
 
+See the sourcekit-lsp docs on [logging] and [toolchain selection].
+
+[logging]: https://github.com/swiftlang/sourcekit-lsp/blob/main/Documentation/Development.md#print-sourcekit-logs
+[toolchain selection]: https://github.com/swiftlang/sourcekit-lsp/blob/main/Documentation/Development.md#selecting-the-toolchain
+
 ## Development
 
-1. Run `yarn build` or `yarn build:watch`
-2. Run `yarn run link:add` to link extension
-3. Open a Swift file in vim
-
-To see that it worked use [`:CocOpenLog`].
-
-
-Alternatively a [`.env`](.env) is provided which allows for tailing the logs outside of vim:
-
 ```sh
-# In the split/tab you will open vim
-source .env
-
-# In another split/tab
-tail -f coc.log
+npm install
+npm run build         # bundle via esbuild + tsc --noEmit
+npm run build:watch   # rebuild on change
+npm run link:add      # symlink into ~/.config/coc/extensions
+npm run check         # biome lint + format check
+npm run fix           # biome auto-fix
 ```
 
-Or source it [automatically](https://github.com/klaaspieter/dotfiles/blob/5c2c1a6fa1a6f9ccc9031c3dc8de2ea9a3c4fdb0/zshrc#L327-L334).
+The build is bundled with [esbuild]; type-checking runs with `tsc --noEmit`. Linting/formatting is unified under [Biome] — no ESLint or Prettier.
 
-[`:CocOpenLog`]: https://github.com/neoclide/coc.nvim/blob/db5ffd2ff0d766c2cfbd711898e8a3f5736e038c/doc/coc.txt#L1659
+[esbuild]: https://esbuild.github.io
+[Biome]: https://biomejs.dev
+
+Open a Swift file in Vim. View logs with [`:CocOpenLog`].
+
+To tail logs outside Vim, source `.env` first:
+
+```sh
+source .env       # sets NVIM_COC_LOG_FILE=./coc.log
+nvim some.swift   # in one split
+tail -f coc.log   # in another
+```
+
+[`:CocOpenLog`]: https://github.com/neoclide/coc.nvim/blob/master/doc/coc.txt
 
 ## Acknowledgements
 
-- [josa42] for [coc-go] and [coc-sh]. This repo started out as a copy of [coc-go] and I used [coc-sh] as a reference implementation.
+- [josa42] for [coc-go] (used as the starting template) and [coc-sh].
 
 [josa42]: https://github.com/josa42
 [coc-go]: https://github.com/josa42/coc-go

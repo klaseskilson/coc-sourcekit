@@ -1,74 +1,120 @@
+import { exec } from 'node:child_process'
+import { promisify } from 'node:util'
 import {
-  TransportKind,
-  ExtensionContext,
+  type ExtensionContext,
   LanguageClient,
-  ServerOptions,
-  workspace,
+  type LanguageClientOptions,
+  type ServerOptions,
   services,
-  LanguageClientOptions
+  window,
+  workspace,
 } from 'coc.nvim'
+
+const execAsync = promisify(exec)
 
 interface SourceKitConfig {
   enable: boolean
   commandPath: string
+  toolchainPath: string
   sdkPath: string
   sdk: string
   targetArch: string
   args: string[]
-  env: { string: string }
+  env: Record<string, string>
 }
 
-export async function activate(context: ExtensionContext): Promise<void> {
-  const config = workspace.getConfiguration().get('sourcekit', {}) as SourceKitConfig
-  if (config.enable === false) {
-    return
+async function which(bin: string): Promise<string | undefined> {
+  const cmd = process.platform === 'win32' ? `where ${bin}` : `command -v ${bin}`
+  try {
+    const { stdout } = await execAsync(cmd)
+    return stdout
+      .split(/\r?\n/)
+      .find((l) => l.trim().length > 0)
+      ?.trim()
+  } catch {
+    return undefined
   }
+}
 
-  let commandPath = config.commandPath
-  if (!commandPath) {
+async function resolveCommandPath(configured: string): Promise<string | undefined> {
+  if (configured) return configured
+
+  if (process.platform === 'darwin') {
     try {
-      commandPath = (await workspace.runCommand('which sourcekit-lsp')).trim()
+      const { stdout } = await execAsync('xcrun --find sourcekit-lsp')
+      const found = stdout.trim()
+      if (found) return found
     } catch {
-      workspace.showMessage("Cannot find sourcekit-lsp. Install Xcode 11.4+, swift, or set `sourcekit.commandPath` in your coc-config.")
-      return
+      // fall through to PATH lookup
     }
   }
 
-  let args: string[] = []
-  const sdkPath = config.sdkPath
-  const sdk = config.sdk
-  if (sdkPath) {
-      args = args.concat(['-Xswiftc', '-sdk', '-Xswiftc', sdkPath])
-  } else if (sdk) {
-      try {
-          const computedSdkPath = (await workspace.runCommand(`xcrun --sdk ${sdk} --show-sdk-path`)).trim()
-          args = args.concat(['-Xswiftc', '-sdk', '-Xswiftc', computedSdkPath])
-      } catch {
-          workspace.showMessage(`Cannot find SDK path for '${sdk}'. Change 'sourcekit.sdk' or set 'sourcekit.sdkPath' in your coc-config.`)
-      }
+  return which('sourcekit-lsp')
+}
+
+async function resolveSdkPath(sdk: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await execAsync(`xcrun --sdk ${sdk} --show-sdk-path`)
+    return stdout.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function activate(context: ExtensionContext): Promise<void> {
+  const config = workspace
+    .getConfiguration()
+    .get<SourceKitConfig>('sourcekit', {} as SourceKitConfig)
+
+  if (config.enable === false) return
+
+  const commandPath = await resolveCommandPath(config.commandPath)
+  if (!commandPath) {
+    void window.showErrorMessage(
+      'Cannot find sourcekit-lsp. Install Xcode 11.4+ or a Swift toolchain, or set `sourcekit.commandPath` in your coc-config.',
+    )
+    return
   }
 
-  const targetArch = config.targetArch
-  if (targetArch) {
-      args = args.concat(['-Xswiftc', '-target', '-Xswiftc', targetArch])
+  const args: string[] = []
+
+  if (config.sdkPath) {
+    args.push('-Xswiftc', '-sdk', '-Xswiftc', config.sdkPath)
+  } else if (config.sdk) {
+    const computed = await resolveSdkPath(config.sdk)
+    if (computed) {
+      args.push('-Xswiftc', '-sdk', '-Xswiftc', computed)
+    } else {
+      void window.showWarningMessage(
+        `Cannot find SDK path for '${config.sdk}'. Change 'sourcekit.sdk' or set 'sourcekit.sdkPath' in your coc-config.`,
+      )
+    }
   }
 
-  args = args.concat(config.args)
+  if (config.targetArch) {
+    args.push('-Xswiftc', '-target', '-Xswiftc', config.targetArch)
+  }
+
+  if (Array.isArray(config.args) && config.args.length > 0) {
+    args.push(...config.args)
+  }
+
+  const env: Record<string, string> = { ...config.env }
+  if (config.toolchainPath && !env.SOURCEKIT_TOOLCHAIN_PATH) {
+    env.SOURCEKIT_TOOLCHAIN_PATH = config.toolchainPath
+  }
 
   const serverOptions: ServerOptions = {
     command: commandPath,
-    args: args,
-    options: { env: config.env },
-    transport: TransportKind.stdio
+    args,
+    options: { env: { ...process.env, ...env } },
   }
 
   const clientOptions: LanguageClientOptions = {
-    documentSelector: ['swift']
+    documentSelector: ['swift'],
   }
 
   const client = new LanguageClient('sourcekit', 'sourcekit', serverOptions, clientOptions)
 
-  context.subscriptions.push(
-    services.registLanguageClient(client),
-  )
+  context.subscriptions.push(services.registerLanguageClient(client))
 }
